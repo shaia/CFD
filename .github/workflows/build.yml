@@ -196,15 +196,23 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           # Every object in the static libraries must declare the pinned minimum, or the
-          # archive would require a newer macOS than the release supports.
-          WANT="${{ matrix.config.deployment_target }}"
-          FOUND=$(find build -name '*.a' -exec otool -l {} + | awk '$1 == "minos" {print $2}' | sort -u)
-          echo "minos found: $(echo $FOUND)"
-          if [ "$FOUND" != "$WANT" ]; then
-            echo "❌ ERROR: expected every object to declare minos $WANT"
-            exit 1
-          fi
-          echo "✅ All objects target macOS $WANT"
+          # archive would require a newer macOS than the release supports. Checked per
+          # archive member, so an object with no minos at all fails too.
+          find build -name '*.a' -exec otool -l {} + | awk -v want="${{ matrix.config.deployment_target }}" '
+            function finish() {
+              if (member == "" || member ~ /__\.SYMDEF/) return
+              n++
+              if (v != want) { print "❌ " member " minos " (v == "" ? "missing" : v); bad = 1 }
+            }
+            /^Archive :/  { next }
+            /\):$/        { finish(); member = $0; v = ""; next }
+            $1 == "minos" { v = (v == "" ? $2 : v "," $2) }
+            END {
+              finish()
+              if (n == 0) { print "❌ no object members found"; bad = 1 }
+              if (!bad) print "✅ " n " objects, all minos " want
+              exit bad
+            }'
         shell: bash
 
       - name: Package binaries
