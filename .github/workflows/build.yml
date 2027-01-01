@@ -81,7 +81,10 @@ jobs:
               build_type: "Release",
               cc: "clang",
               cxx: "clang++",
-              artifact_name: "cfd-macos-arm64"
+              artifact_name: "cfd-macos-arm64",
+              # Oldest macOS the release archive supports. Unset, it would follow the runner
+              # (v0.4.0 objects say 14.0, built on macos-14; macos-26 would make them 26.0).
+              deployment_target: "14.0"
             }
 
     steps:
@@ -147,6 +150,7 @@ jobs:
               -DBUILD_TESTS=ON \
               -DCMAKE_C_COMPILER=${{ matrix.config.cc }} \
               -DCMAKE_CXX_COMPILER=${{ matrix.config.cxx }} \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.config.deployment_target }} \
               -DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp -I$(brew --prefix libomp)/include" \
               -DOpenMP_C_LIB_NAMES="omp" \
               -DOpenMP_omp_LIBRARY="$(brew --prefix libomp)/lib/libomp.dylib"
@@ -178,6 +182,21 @@ jobs:
           # - cross-arch: require AVX2+OpenMP, run in dedicated job
           # - validation: long-running physics tests, run in dedicated job
           ctest --output-on-failure -LE "cross-arch|validation"
+        shell: bash
+
+      - name: Check macOS deployment target
+        if: runner.os == 'macOS'
+        run: |
+          # Every object in the static libraries must declare the pinned minimum, or the
+          # archive would require a newer macOS than the release supports.
+          WANT="${{ matrix.config.deployment_target }}"
+          FOUND=$(find build -name '*.a' -exec otool -l {} + | awk '$1 == "minos" {print $2}' | sort -u)
+          echo "minos found: $(echo $FOUND)"
+          if [ "$FOUND" != "$WANT" ]; then
+            echo "❌ ERROR: expected every object to declare minos $WANT"
+            exit 1
+          fi
+          echo "✅ All objects target macOS $WANT"
         shell: bash
 
       - name: Package binaries
