@@ -73,10 +73,10 @@ jobs:
               artifact_name: "cfd-linux-clang-x64"
             }
 
-          # macOS builds (macos-13 retired, using macos-14 for ARM64)
+          # macOS builds (macos-13 and macos-14 retired; macos-26 is the newest ARM64 image)
           - {
               name: "macOS ARM64",
-              os: macos-14,  # Apple Silicon (M1)
+              os: macos-26,  # Apple Silicon
               generator: "Unix Makefiles",
               build_type: "Release",
               cc: "clang",
