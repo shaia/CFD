@@ -746,11 +746,18 @@ jobs:
           echo "- **Build Type**: Debug" >> $GITHUB_STEP_SUMMARY
 
   # ThreadSanitizer build - Detect data races in OpenMP code
-  # Uses Clang because GCC's libgomp lacks TSan annotations (false positives),
-  # while Clang's libomp has proper TSan support.
+  # Uses Clang because GCC's libgomp lacks TSan annotations (false positives).
+  # libomp tells TSan about its barriers only through Archer (libarcher.so, an
+  # OMPT tool), which it finds by a bare dlopen. Ubuntu 26.04 ships libomp.so.5
+  # in /usr/lib/x86_64-linux-gnu but libarcher.so under /usr/lib/llvm-N/lib, so
+  # that search misses it and every access ordered only by a parallel region's
+  # join barrier is reported as a race. The job loads Archer by path instead.
   thread-sanitizer:
     name: ThreadSanitizer (Linux Clang)
     runs-on: ubuntu-latest
+    env:
+      # Job-wide so every TSan-built binary run, not only ctest, skips libomp's own internals
+      TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1:ignore_noninstrumented_modules=1"
 
     steps:
       - name: Checkout code
@@ -777,7 +784,19 @@ jobs:
           cd build
           cmake --build . --parallel $(nproc)
 
-      - name: Verify OpenMP is enabled
+      - name: Locate Archer
+        run: |
+          ARCHER=$(find /usr/lib/llvm-*/lib -name libarcher.so 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ARCHER" ]; then
+            echo "❌ ERROR: libarcher.so not found; TSan would report libomp barriers as races"
+            exit 1
+          fi
+          echo "Using $ARCHER"
+          echo "OMP_TOOL_LIBRARIES=$ARCHER" >> "$GITHUB_ENV"
+
+      - name: Verify OpenMP and Archer are active
+        env:
+          ARCHER_OPTIONS: "verbose=1"
         run: |
           cd build
           OUTPUT=$(./test_linear_solver 2>&1 || true)
@@ -788,10 +807,14 @@ jobs:
             echo "❌ ERROR: OpenMP was expected but OMP backend reports NO"
             exit 1
           fi
+          if echo "$OUTPUT" | grep -q "Archer detected OpenMP application with TSan"; then
+            echo "✅ Archer is supplying OpenMP synchronization to TSan"
+          else
+            echo "❌ ERROR: Archer did not load; TSan would report libomp barriers as races"
+            exit 1
+          fi
 
       - name: Run tests with ThreadSanitizer
-        env:
-          TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1:ignore_noninstrumented_modules=1"
         run: |
           cd build
           # Exclude cross-arch and validation tests
