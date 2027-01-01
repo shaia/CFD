@@ -233,8 +233,9 @@ function(apply_compiler_options target_name)
         endif()
     else()
         # Coverage needs unoptimized code: at -O3 gcc inlines static helpers, so gcov counts
-        # their lines through the inlined copies but the function itself as never called,
-        # which lcov 2.x rejects as inconsistent data.
+        # their lines through the inlined copies but the function itself as never called.
+        # lcov 2.0 (Ubuntu 24.04) accepted that; lcov 2.4 (Ubuntu 26.04) rejects it as
+        # inconsistent data, which is how the runner upgrade exposed it.
         if(ENABLE_COVERAGE)
             set(_cfd_opt_level -O0)
         else()
