@@ -232,7 +232,15 @@ function(apply_compiler_options target_name)
             target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/arch:AVX2>)
         endif()
     else()
-        target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -O3>)
+        # Coverage needs unoptimized code: at -O3 gcc inlines static helpers, so gcov counts
+        # their lines through the inlined copies but the function itself as never called,
+        # which lcov 2.x rejects as inconsistent data.
+        if(ENABLE_COVERAGE)
+            set(_cfd_opt_level -O0)
+        else()
+            set(_cfd_opt_level -O3)
+        endif()
+        target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra ${_cfd_opt_level}>)
         if(CFD_ENABLE_AVX2 AND CFD_IS_X86)
             target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-mavx2 -mfma>)
         elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
