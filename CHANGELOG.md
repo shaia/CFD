@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **ARM64 builds target the compiler's baseline CPU, not the build machine's.** The library no
+  longer adds `-mcpu=native` on ARM64, so it targets `apple-m1` on macOS and generic ARMv8-A on
+  Linux, both with the NEON the kernels use. The macOS release archive therefore runs on any
+  Apple Silicon Mac, whichever chip the build runner has. Builds that should tune for their own
+  machine can pass `-DCMAKE_C_FLAGS=-mcpu=native`.
+
 ### Fixed
 
 - **Examples report failures and exit nonzero.** `custom_source_terms`, `minimal_example`,
