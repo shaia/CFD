@@ -374,8 +374,9 @@ cmake -B build -DCMAKE_C_COMPILER=/opt/gcc-12/bin/gcc
 ### Compiler Flags
 
 ```bash
-# Add custom flags
-cmake -B build -DCMAKE_C_FLAGS="-march=native -mtune=native"
+# Tune for this machine only; the binaries may not run on other CPUs
+cmake -B build -DCMAKE_C_FLAGS="-march=native -mtune=native"   # x86-64
+cmake -B build -DCMAKE_C_FLAGS="-mcpu=native"                  # ARM64 (default: apple-m1 on macOS, generic ARMv8-A on Linux)
 
 # Debug symbols in Release
 cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
