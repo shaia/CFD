@@ -77,10 +77,6 @@ refuses an implicit scheme through `NS_SOLVER_CAP_IMPLICIT_VISCOUS`.
 
 Genuine constraints to be aware of (not backlog items):
 
-- **SIMD Poisson strict tolerance** — SIMD Poisson solvers produce valid results but may
-  not reach strict tolerance (1e-6) on challenging problems (e.g. sinusoidal RHS) within
-  iteration limits; they converge fine on simpler RHS. See
-  `docs/technical-notes/simd-optimization-analysis.md`.
 - **Convergence order BC-limited** — spatial convergence achieves ~O(h^1.5) rather than the
   theoretical O(h²), limited by first-order boundary conditions. Temporal O(dt) is hard to
   isolate as spatial error dominates on practical grids.
@@ -304,7 +300,10 @@ pending.
 SIMD Poisson integration is done; current ~1.3–1.5× speedup is Amdahl-limited
 (parallelizable fraction ~80%). Remaining optimization work:
 
-- [ ] Increase `POISSON_MAX_ITER` or implement adaptive tolerance
+- [x] ~~Increase `POISSON_MAX_ITER` or implement adaptive tolerance~~ — not needed: the SIMD
+      Poisson solvers reach 1e-10 on the sinusoidal problem in the iterations scalar takes
+      (`test_simd_matches_scalar_on_sinusoidal_rhs`). The shortfall once recorded came from
+      a right-hand side with no solution under zero-gradient walls, not from SIMD
 - [x] Optional multigrid preconditioner for faster convergence (see §1.2 multigrid) —
       done for scalar and OpenMP CG (`POISSON_PRECOND_MULTIGRID`, symmetric V(2,2) Jacobi
       cycle) and selectable in the scalar and OpenMP projections via
