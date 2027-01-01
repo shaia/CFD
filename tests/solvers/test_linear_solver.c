@@ -1468,6 +1468,119 @@ void test_cg_simd_converges_uniform_rhs(void) {
     poisson_solver_destroy(solver);
 }
 
+/*
+ * sin(pi*x)sin(pi*y) minus its interior mean, zero on the boundary: the
+ * sinusoidal problem made solvable with the default zero-gradient walls.
+ */
+static void fill_sinusoidal_compatible_rhs(double* rhs, size_t n, double h) {
+    const double pi = 3.141592653589793;
+    double sum = 0.0;
+    for (size_t j = 1; j < n - 1; j++) {
+        for (size_t i = 1; i < n - 1; i++) {
+            sum += sin(pi * (double)i * h) * sin(pi * (double)j * h);
+        }
+    }
+    double mean = sum / (double)((n - 2) * (n - 2));
+
+    for (size_t j = 0; j < n; j++) {
+        for (size_t i = 0; i < n; i++) {
+            int boundary = (i == 0 || j == 0 || i == n - 1 || j == n - 1);
+            rhs[j * n + i] = boundary
+                ? 0.0 : sin(pi * (double)i * h) * sin(pi * (double)j * h) - mean;
+        }
+    }
+}
+
+/* Solve the sinusoidal problem on one backend; returns the stats, leaves x. */
+static poisson_solver_stats_t solve_sinusoidal(poisson_solver_method_t method,
+                                               poisson_solver_backend_t backend,
+                                               double* x, const double* rhs,
+                                               size_t n, double h) {
+    poisson_solver_t* solver = poisson_solver_create(method, backend);
+    TEST_ASSERT_NOT_NULL(solver);
+    poisson_solver_params_t params = poisson_solver_params_default();
+    params.tolerance = 1e-10;
+    params.max_iterations = 100000;
+    TEST_ASSERT_EQUAL_INT(CFD_SUCCESS, poisson_solver_init(solver, n, n, 1, h, h, 0.0, &params));
+    double* x_temp = create_test_field(n, n, 0.0); /* Jacobi requires it */
+    TEST_ASSERT_NOT_NULL(x_temp);
+    memset(x, 0, n * n * sizeof(double));
+    poisson_solver_stats_t stats = poisson_solver_stats_default();
+    TEST_ASSERT_EQUAL_INT(CFD_SUCCESS, poisson_solver_solve(solver, x, x_temp, rhs, &stats));
+    cfd_free(x_temp);
+    poisson_solver_destroy(solver);
+    return stats;
+}
+
+/*
+ * Every SIMD Poisson method reaches a strict tolerance on the sinusoidal
+ * problem, in about the iterations scalar takes, with the same solution.
+ * docs/technical-notes/simd-optimization-analysis.md once recorded the SIMD
+ * solvers stopping at their iteration cap here; that problem had a nonzero mean
+ * under zero-gradient walls, so no solver of either backend could converge.
+ */
+void test_simd_matches_scalar_on_sinusoidal_rhs(void) {
+    if (!poisson_solver_backend_available(POISSON_BACKEND_SIMD)) {
+        TEST_IGNORE_MESSAGE("SIMD backend not available");
+        return;
+    }
+
+    static const poisson_solver_method_t methods[] = {
+        POISSON_METHOD_JACOBI, POISSON_METHOD_GAUSS_SEIDEL, POISSON_METHOD_SOR,
+        POISSON_METHOD_REDBLACK_SOR, POISSON_METHOD_CG, POISSON_METHOD_BICGSTAB,
+        POISSON_METHOD_GMRES,
+    };
+    const size_t n = 33;
+    const double h = 1.0 / 32.0;
+
+    double* rhs = create_test_field(n, n, 0.0);
+    double* x_scalar = create_test_field(n, n, 0.0);
+    double* x_simd = create_test_field(n, n, 0.0);
+    TEST_ASSERT_NOT_NULL(rhs);
+    TEST_ASSERT_NOT_NULL(x_scalar);
+    TEST_ASSERT_NOT_NULL(x_simd);
+    fill_sinusoidal_compatible_rhs(rhs, n, h);
+
+    for (size_t m = 0; m < sizeof(methods) / sizeof(methods[0]); m++) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "method %d", (int)methods[m]);
+
+        poisson_solver_stats_t scalar =
+            solve_sinusoidal(methods[m], POISSON_BACKEND_SCALAR, x_scalar, rhs, n, h);
+        poisson_solver_stats_t simd =
+            solve_sinusoidal(methods[m], POISSON_BACKEND_SIMD, x_simd, rhs, n, h);
+
+        TEST_ASSERT_EQUAL_INT_MESSAGE(POISSON_CONVERGED, scalar.status, msg);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(POISSON_CONVERGED, simd.status, msg);
+
+        /* Summation order differs between the backends, so the stopping test can
+         * trip a few iterations apart (BiCGSTAB is the most sensitive): allow 20%. */
+        int slack = scalar.iterations / 5 + 2;
+        TEST_ASSERT_INT_WITHIN_MESSAGE(slack, scalar.iterations, simd.iterations, msg);
+
+        /* Zero-gradient walls fix the solution only up to a constant. */
+        double mean_scalar = 0.0, mean_simd = 0.0;
+        for (size_t j = 1; j < n - 1; j++) {
+            for (size_t i = 1; i < n - 1; i++) {
+                mean_scalar += x_scalar[j * n + i];
+                mean_simd += x_simd[j * n + i];
+            }
+        }
+        mean_scalar /= (double)((n - 2) * (n - 2));
+        mean_simd /= (double)((n - 2) * (n - 2));
+        for (size_t j = 1; j < n - 1; j++) {
+            for (size_t i = 1; i < n - 1; i++) {
+                TEST_ASSERT_DOUBLE_WITHIN_MESSAGE(1e-8, x_scalar[j * n + i] - mean_scalar,
+                                                  x_simd[j * n + i] - mean_simd, msg);
+            }
+        }
+    }
+
+    cfd_free(rhs);
+    cfd_free(x_scalar);
+    cfd_free(x_simd);
+}
+
 /* ============================================================================
  * STATISTICS TESTS
  * ============================================================================ */
@@ -1769,6 +1882,7 @@ int main(void) {
     RUN_TEST(test_sor_simd_converges_like_scalar);
     RUN_TEST(test_cg_simd_if_available);
     RUN_TEST(test_cg_simd_converges_uniform_rhs);
+    RUN_TEST(test_simd_matches_scalar_on_sinusoidal_rhs);
 
     /* Statistics tests */
     RUN_TEST(test_stats_timing);
