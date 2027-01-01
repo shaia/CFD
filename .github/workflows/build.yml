@@ -73,15 +73,18 @@ jobs:
               artifact_name: "cfd-linux-clang-x64"
             }
 
-          # macOS builds (macos-13 retired, using macos-14 for ARM64)
+          # macOS builds (macos-13 and macos-14 retired; macos-26 is the newest ARM64 image)
           - {
               name: "macOS ARM64",
-              os: macos-14,  # Apple Silicon (M1)
+              os: macos-26,  # Apple Silicon
               generator: "Unix Makefiles",
               build_type: "Release",
               cc: "clang",
               cxx: "clang++",
-              artifact_name: "cfd-macos-arm64"
+              artifact_name: "cfd-macos-arm64",
+              # Oldest macOS the release archive supports. Unset, it would follow the runner
+              # (v0.4.0 objects say 14.0, built on macos-14; macos-26 would make them 26.0).
+              deployment_target: "14.0"
             }
 
     steps:
@@ -89,14 +92,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Cache CMake build
-        uses: actions/cache@v4
-        with:
-          path: build
-          key: ${{ runner.os }}-${{ matrix.config.artifact_name }}-build-${{ hashFiles('**/CMakeLists.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.config.artifact_name }}-build-
 
       # Linux setup
       - name: Install Linux dependencies
@@ -147,6 +142,7 @@ jobs:
               -DBUILD_TESTS=ON \
               -DCMAKE_C_COMPILER=${{ matrix.config.cc }} \
               -DCMAKE_CXX_COMPILER=${{ matrix.config.cxx }} \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=${{ matrix.config.deployment_target }} \
               -DOpenMP_C_FLAGS="-Xpreprocessor -fopenmp -I$(brew --prefix libomp)/include" \
               -DOpenMP_C_LIB_NAMES="omp" \
               -DOpenMP_omp_LIBRARY="$(brew --prefix libomp)/lib/libomp.dylib"
@@ -178,6 +174,29 @@ jobs:
           # - cross-arch: require AVX2+OpenMP, run in dedicated job
           # - validation: long-running physics tests, run in dedicated job
           ctest --output-on-failure -LE "cross-arch|validation"
+        shell: bash
+
+      - name: Check macOS deployment target
+        if: runner.os == 'macOS'
+        run: |
+          # Every object in the static libraries must declare the pinned minimum, or the
+          # archive would require a newer macOS than the release supports. Checked per
+          # archive member, so an object with no minos at all fails too.
+          find build -name '*.a' -exec otool -l {} + | awk -v want="${{ matrix.config.deployment_target }}" '
+            function finish() {
+              if (member == "" || member ~ /__\.SYMDEF/) return
+              n++
+              if (v != want) { print "❌ " member " minos " (v == "" ? "missing" : v); bad = 1 }
+            }
+            /^Archive :/  { next }
+            /\):$/        { finish(); member = $0; v = ""; next }
+            $1 == "minos" { v = (v == "" ? $2 : v "," $2) }
+            END {
+              finish()
+              if (n == 0) { print "❌ no object members found"; bad = 1 }
+              if (!bad) print "✅ " n " objects, all minos " want
+              exit bad
+            }'
         shell: bash
 
       - name: Package binaries
