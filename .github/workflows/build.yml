@@ -93,13 +93,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The cache key names the runner image (ImageOS: ubuntu24, macos26, win22, ...), so a
+      # build/ tree configured on one image is never restored onto another: a new macos-N
+      # label, or ubuntu-latest moving to a new release, starts from a clean configure.
+      - name: Identify runner image
+        id: image
+        run: echo "os=${ImageOS:-${{ matrix.config.os }}}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
       - name: Cache CMake build
         uses: actions/cache@v4
         with:
           path: build
-          key: ${{ runner.os }}-${{ matrix.config.artifact_name }}-build-${{ hashFiles('**/CMakeLists.txt') }}
+          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.config.artifact_name }}-build-${{ hashFiles('**/CMakeLists.txt') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.config.artifact_name }}-build-
+            ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.config.artifact_name }}-build-
 
       # Linux setup
       - name: Install Linux dependencies
