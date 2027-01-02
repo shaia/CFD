@@ -24,7 +24,10 @@ on:
 
 # Prevent multiple EC2 instances from running concurrently.
 # cancel-in-progress is false to avoid orphaning instances (stop-runner
-# must complete for each run).
+# must complete for each run). stop-runner also waits for the instance to
+# finish terminating: a shutting-down instance still counts against the
+# account's vCPU quota, which one g4dn.4xlarge fills, so the next queued
+# run's start would otherwise fail.
 concurrency:
   group: ec2-validation
   cancel-in-progress: false
@@ -249,7 +252,10 @@ jobs:
     name: Stop EC2 runner
     needs: [start-runner, gpu-validation]
     runs-on: ubuntu-latest
-    if: always()
+    # always() so the instance is stopped after a failed or cancelled
+    # validation; skipped when no instance was started (start failed, or a
+    # pull_request label other than gpu-test skipped start-runner).
+    if: always() && needs.start-runner.outputs.ec2-instance-id != ''
     steps:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -265,3 +271,18 @@ jobs:
           github-token: ${{ secrets.GH_PERSONAL_ACCESS_TOKEN }}
           label: ${{ needs.start-runner.outputs.label }}
           ec2-instance-id: ${{ needs.start-runner.outputs.ec2-instance-id }}
+
+      # Hold the concurrency group until the vCPUs are released (see the
+      # comment on concurrency). A failure here loses only that protection,
+      # so it warns instead of failing a run whose validation passed.
+      - name: Wait for the instance to terminate
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          INSTANCE_ID: ${{ needs.start-runner.outputs.ec2-instance-id }}
+        run: |
+          if ! aws ec2 wait instance-terminated --instance-ids "$INSTANCE_ID"; then
+            echo "::warning::Could not confirm $INSTANCE_ID terminated; the next run may hit the vCPU limit"
+            exit 1
+          fi
+          echo "Instance $INSTANCE_ID terminated"
