@@ -220,6 +220,25 @@ Two SIMD Poisson solvers have been implemented in separate files:
 
 ### Convergence Analysis
 
+> **Update (January 2027):** The finding below no longer holds, and the cause was the test
+> problem, not SIMD. The solvers used zero-gradient walls, which make the operator singular.
+> `sin(πx)sin(πy)` has a nonzero interior mean, so the system had no solution, and no solver of
+> either backend could reach 1e-6. Such a right-hand side is now refused with
+> `POISSON_INCOMPATIBLE_RHS` (#218).
+>
+> Re-measured on an AVX2 build (gcc 15, Release): every method with a SIMD backend (Jacobi,
+> Gauss-Seidel, SOR, Red-Black SOR, CG, BiCGSTAB, GMRES) was solved on the scalar and SIMD
+> backends at 1e-6 and 1e-10, on 17² to 129² grids. The right-hand sides were the sinusoid and
+> `cos(2πx)cos(2πy)`, both made zero-mean, and a random zero-mean field. The Krylov methods also
+> solved the original analytical problem with Dirichlet walls. Both backends converged on every
+> case. Iteration counts were identical for SOR, Red-Black SOR, CG and GMRES. They differed by a
+> few iterations in some cases for Jacobi and Gauss-Seidel, and by up to 9% for BiCGSTAB, whose
+> stopping point is sensitive to summation order. The SIMD and scalar solutions agreed to 1e-14,
+> or 6e-8 for BiCGSTAB at 1e-6. On 33² at 1e-10, for example, SIMD Jacobi converges in 2177
+> iterations and Red-Black SOR in 161, the same as scalar.
+> `test_simd_matches_scalar_on_sinusoidal_rhs` in `tests/solvers/test_linear_solver.c` holds
+> this in CI.
+
 **Test Problem**: Sinusoidal RHS with `p = sin(πx)sin(πy)` analytical solution
 
 | Solver | Max Iterations | Tolerance | Converges on 16x16? |
@@ -263,7 +282,9 @@ Tests verify:
    - All tests pass with results matching scalar implementation
    - CG provides reliable convergence in ~150 iterations vs. thousands for Jacobi
 
-2. **Improve Convergence for Non-Trivial Problems**
+2. ~~**Improve Convergence for Non-Trivial Problems**~~ Not needed: see the January 2027 update
+   under *Convergence Analysis*. The multigrid preconditioner was added separately
+   (`POISSON_PRECOND_MULTIGRID`).
    - Increase `POISSON_MAX_ITER` (currently 1000/2000)
    - Consider adaptive tolerance based on problem scale
    - Add optional multigrid preconditioner
