@@ -214,7 +214,8 @@ ctest -LE validation
 Full-validation builds (`-DCAVITY_FULL_VALIDATION=ON`) replace `CavityBackendsTest` with one
 ctest entry per backend and Reynolds number (`CavityBackend_*`, registered in `CMakeLists.txt`).
 The Cross-Architecture Validation (EC2) workflow, `.github/workflows/gpu-validation.yml`, builds
-that configuration on every push to master and on pull requests labelled `gpu-test`. It runs the
+that configuration weekly on master, on pull requests labelled `gpu-test`, and on demand before
+each release. It runs the
 `validation` label on a g4dn.4xlarge with an NVIDIA T4 and writes a per-(Re, backend) RMS table
 to the job summary. `scripts/ec2-validate.sh` runs the same `CavityBackend_*` entries on a
 manually started instance.

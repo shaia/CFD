@@ -1,13 +1,13 @@
 name: Cross-Architecture Validation (EC2)
 
+# A run takes about 3 hours on a GPU instance, so it does not run on every
+# merge. It runs weekly on master (skipped when master has not moved since
+# the last successful run), on pull requests labelled gpu-test (for changes
+# to CUDA code, solvers or backends), and by hand: run it on master before
+# tagging a release.
 on:
-  push:
-    branches: [master, main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.github/workflows/version-release.yml'
+  schedule:
+    - cron: '0 2 * * 0'  # Sundays 02:00 UTC
   workflow_dispatch:
     inputs:
       ec2-instance-type:
@@ -30,12 +30,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Scheduled runs only: skip the instance when master's HEAD already passed.
+  # If the lookup fails, run anyway rather than skip a week's validation.
+  check-changes:
+    name: Check for changes since the last validation
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Compare HEAD with the last successful run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if last=$(gh run list --workflow gpu-validation.yml --branch master \
+                      --status success --limit 1 --json headSha -q '.[0].headSha'); then
+            if [ "$last" = "$GITHUB_SHA" ]; then
+              echo "master ($GITHUB_SHA) already passed validation; skipping"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Last validated: ${last:-none}; master is at $GITHUB_SHA"
+          else
+            echo "::warning::Could not look up the last successful run; validating anyway"
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
   start-runner:
     name: Start EC2 runner
+    needs: check-changes
+    # !cancelled() lets this run when check-changes is skipped (every event
+    # except schedule).
     if: >-
-      github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'gpu-test')
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.check-changes.outputs.run == 'true') ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' && github.event.label.name == 'gpu-test')
+      )
     runs-on: ubuntu-latest
     outputs:
       label: ${{ steps.start.outputs.label }}

@@ -508,8 +508,8 @@ headers. See CHANGELOG.
 Lid-driven cavity (33×33, Re=100, all backends), Taylor-Green vortex, and Poiseuille flow are
 all validated. See CHANGELOG and `docs/validation/`.
 
-**129×129 release validation** (`-DCAVITY_FULL_VALIDATION=ON`; runs in the EC2 GPU workflow on
-every push to master, about 50 minutes):
+**129×129 release validation** (`-DCAVITY_FULL_VALIDATION=ON`; runs in the EC2 GPU workflow weekly
+on master, on pull requests labelled `gpu-test`, and on demand before each release, about 50 minutes):
 
 - [x] Full Ghia validation at 129×129 for Re=100, 400, 1000 — AVX2/OMP/GPU projection RMS
   ≤ 0.033, recorded in `docs/validation/cavity-backends-validation.md`
