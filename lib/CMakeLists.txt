@@ -242,10 +242,12 @@ function(apply_compiler_options target_name)
             set(_cfd_opt_level -O3)
         endif()
         target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra ${_cfd_opt_level}>)
+        # ARM64 gets no -mcpu: the compiler default is apple-m1 on macOS and generic ARMv8-A
+        # on Linux, both with NEON, which is all the NEON kernels use. -mcpu=native would tie
+        # the binaries to the build machine's chip, so a release archive built on a newer
+        # runner could crash on older Macs. Pass -mcpu=native in CMAKE_C_FLAGS to opt in.
         if(CFD_ENABLE_AVX2 AND CFD_IS_X86)
             target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-mavx2 -mfma>)
-        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
-            target_compile_options(${target_name} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-mcpu=native>)
         endif()
         target_link_libraries(${target_name} PUBLIC m)
     endif()
