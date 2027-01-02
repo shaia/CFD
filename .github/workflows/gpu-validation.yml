@@ -34,7 +34,6 @@ jobs:
   # If the lookup fails, run anyway rather than skip a week's validation.
   check-changes:
     name: Check for changes since the last validation
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -42,6 +41,7 @@ jobs:
       run: ${{ steps.check.outputs.run }}
     steps:
       - name: Compare HEAD with the last successful run
+        if: github.event_name == 'schedule'
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
