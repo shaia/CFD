@@ -139,7 +139,8 @@ Two modes are available:
 **Full Validation Mode:**
 - Grid: 129×129 at Re = 100, 400 and 1000
 - Steps: 50000 at Re=100 (dt 0.0002), 60000 at Re=400 and 100000 at Re=1000 (dt 0.0005)
-- Purpose: Release validation; runs in the EC2 GPU workflow on every push to master
+- Purpose: Release validation; runs in the EC2 GPU workflow weekly on master, on pull
+  requests labelled `gpu-test`, and on demand before each release
 
 Enable full mode with the CMake option:
 ```bash
