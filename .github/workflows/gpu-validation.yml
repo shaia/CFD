@@ -276,6 +276,7 @@ jobs:
       # comment on concurrency). A failure here loses only that protection,
       # so it warns instead of failing a run whose validation passed.
       - name: Wait for the instance to terminate
+        if: always()
         continue-on-error: true
         timeout-minutes: 15
         env:
